@@ -8,6 +8,8 @@ import com.marfeel.compass.newsletter.model.NewsletterException
 import com.marfeel.compass.newsletter.model.NewsletterSubscribeResult
 import com.marfeel.compass.storage.SessionStorage
 import com.marfeel.compass.tracker.CompassTracker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.TimeZone
 
 /**
@@ -24,8 +26,9 @@ interface Newsletters {
 	/**
 	 * The newsletters that the site lists on its subscription page.
 	 *
-	 * Each one has a `state` only when Marfeel knows the reader: the SDK was initialized with
-	 * `enableCdp = true`, the reader did not refuse consent, and the first resolve ended.
+	 * Each one has a `state` only when the SDK already has the master id of the reader: it was initialized
+	 * with `enableCdp = true`, the reader did not refuse consent, and a resolve ended (in this run or an
+	 * earlier one). The call does not wait for the master id.
 	 */
 	suspend fun getNewsletters(): List<Newsletter>
 
@@ -60,17 +63,20 @@ internal object NewslettersTracker : Newsletters {
 	private val cdpManager: CdpManager by lazy { CompassComponent.cdpManager }
 	private val sessionStorage: SessionStorage by lazy { CompassComponent.sessionStorage }
 
-	override suspend fun getNewsletters(): List<Newsletter> =
+	// The reads of the storage also go to IO: the master id and the consent are in encrypted preferences.
+	override suspend fun getNewsletters(): List<Newsletter> = withContext(Dispatchers.IO) {
 		apiClient.getNewsletters(siteId(), masterId())
+	}
 
-	override suspend fun getSampleEdition(id: String): String =
+	override suspend fun getSampleEdition(id: String): String = withContext(Dispatchers.IO) {
 		apiClient.getSampleEdition(siteId(), id)
+	}
 
 	override suspend fun subscribe(
 		newsletterIds: List<String>,
 		email: String,
 		consents: List<NewsletterConsent>
-	): List<NewsletterSubscribeResult> =
+	): List<NewsletterSubscribeResult> = withContext(Dispatchers.IO) {
 		apiClient.subscribe(
 			siteId = siteId(),
 			newsletterIds = newsletterIds,
@@ -81,12 +87,18 @@ internal object NewslettersTracker : Newsletters {
 			url = sessionStorage.readPage()?.url,
 			timezone = TimeZone.getDefault().id
 		)
+	}
 
 	/** Before `initialize` the service locator has no context and its storage throws: that is also "not initialized". */
-	private fun siteId(): Long =
-		runCatching { if (CompassTracker.initialized) sessionStorage.readAccountId()?.toLongOrNull() else null }
-			.getOrNull()
-			?: throw NewsletterException(null, NOT_INITIALIZED_MESSAGE)
+	private fun siteId(): Long {
+		val accountId = try {
+			if (CompassTracker.initialized) sessionStorage.readAccountId() else null
+		} catch (_: IllegalStateException) {
+			null
+		} ?: throw NewsletterException(null, NOT_INITIALIZED_MESSAGE)
+
+		return accountId.toLongOrNull() ?: throw NewsletterException(null, "invalid account id")
+	}
 
 	/**
 	 * The master id that the SDK has now, never awaited. It is sent only behind the gate of the beacon

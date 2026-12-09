@@ -37,7 +37,8 @@ Every failure is a `NewsletterException(status, message)`, as the web SDK reject
 |---|---|---|
 | The server answered with an error (400, 403, 404, 429, 503, ...) | the HTTP status | the `error` field of the body, else `HTTP <status>` |
 | No answer in 3 s (the whole call, body included) | `null` | `timeout` |
-| Network error, or a 2xx body that does not parse | `null` | the message of the cause |
+| Network error | `null` | the message of the cause (the exception is the `cause`) |
+| A 2xx body that does not parse | `null` | `invalid response` |
 | `CompassTracking.initialize` was not called | `null` | `not initialized` |
 
 This is the only module of the SDK that does not fail open: the app must tell a 404 (no sample) from a 429
@@ -47,7 +48,7 @@ This is the only module of the SDK that does not fail open: the app must tell a 
 
 - **`master_id` gate.** The web sends the master id whenever compass has one. Here it is sent only when
   `CdpManager.hasConsent()` is true (`enableCdp` and CMP consent that is not refused), the gate of the beacon.
-  It is never awaited: before the first resolve the field is left out, and `getNewsletters()` gives no `state`.
+  It is never awaited. The id is stored across runs, so a returning reader has it at once; on a new install the field is left out until a resolve ends, and `getNewsletters()` gives no `state`.
 - **`url`.** The web sends `window.location.href`. Here it is `sessionStorage.readPage()?.url`: the URL of
   `trackNewPage`, or the synthetic URL that `trackScreen` makes. It is left out when no page is tracked.
 - **Base URL.** The web hard-codes the host. Here it is `CDP_BASE_URL` (the same host), which tests can replace.

@@ -3,10 +3,12 @@ package com.marfeel.compass.newsletter.model
 /**
  * A newsletter that the site lists on its subscription page.
  *
- * [state] is [NewsletterState.SUBSCRIBED] or [NewsletterState.NOT_SUBSCRIBED]. It is null when Marfeel
- * does not know the reader yet: the CDP is off, the reader gave no consent, or the first resolve did not end.
+ * [state] is [NewsletterState.SUBSCRIBED] or [NewsletterState.NOT_SUBSCRIBED]. It is null when the SDK
+ * has no master id for the reader yet: the CDP is off, the reader refused consent, or no resolve ended.
  *
  * [schedule] is the schedule as stored. The hour and minute of each slot are in [timezone] (IANA).
+ * Its values are `String`, `Boolean`, `Int` (`Long` when the number does not fit, `Double` when it has
+ * decimals), `List<Any?>` and `Map<String, Any?>`.
  */
 data class Newsletter(
 	val id: String,
@@ -52,7 +54,8 @@ object NewsletterSubscribeStatus {
  * The failure of a newsletter call.
  *
  * [status] is the HTTP status of the answer (400, 403, 404, 429, 503, ...). It is null when there was no
- * answer: the 3 second timeout (message `timeout`), a network error, or an SDK that is not initialized.
+ * answer: the 3 second timeout (message `timeout`), a network error (its exception is the [cause]), an
+ * answer that cannot be read (message `invalid response`), or an SDK that is not initialized.
  * The message is the error text of the server, or `HTTP <status>` when the server gave none.
  */
-class NewsletterException(val status: Int?, message: String) : Exception(message)
+class NewsletterException(val status: Int?, message: String, cause: Throwable? = null) : Exception(message, cause)

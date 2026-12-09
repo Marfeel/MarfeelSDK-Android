@@ -18,11 +18,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.io.InterruptedIOException
 
 internal const val NEWSLETTER_PATH = "/cdp/newsletter/"
 internal const val NEWSLETTER_TIMEOUT_MS = 3000L
 internal const val NEWSLETTER_TIMEOUT_MESSAGE = "timeout"
+internal const val NEWSLETTER_INVALID_RESPONSE_MESSAGE = "invalid response"
 
 /**
  * Transport for the newsletter endpoints, a port of the web `packages/newsletter/src/client.ts`.
@@ -111,12 +113,20 @@ internal class NewsletterApiClient(
 		withContext(Dispatchers.IO) {
 			try {
 				httpClient.newCall(request).execute().use { response ->
+					if (!response.isSuccessful) {
+						// The status stays also when the error body cannot be read.
+						val message = try { errorMessage(response.body?.string() ?: "") } catch (_: IOException) { null }
+
+						throw NewsletterException(response.code, message ?: "HTTP ${response.code}")
+					}
 					val text = response.body?.string() ?: ""
 
-					if (!response.isSuccessful) {
-						throw NewsletterException(response.code, errorMessage(text) ?: "HTTP ${response.code}")
+					try {
+						read(text)
+					} catch (error: RuntimeException) {
+						// A fixed message: the text of a parse error can hold part of the body.
+						throw NewsletterException(null, NEWSLETTER_INVALID_RESPONSE_MESSAGE, error)
 					}
-					read(text)
 				}
 			} catch (error: NewsletterException) {
 				throw error
@@ -124,9 +134,9 @@ internal class NewsletterApiClient(
 				throw error
 			} catch (error: InterruptedIOException) {
 				// The call timeout and the socket timeouts of OkHttp.
-				throw NewsletterException(null, NEWSLETTER_TIMEOUT_MESSAGE)
+				throw NewsletterException(null, NEWSLETTER_TIMEOUT_MESSAGE, error)
 			} catch (error: Exception) {
-				throw NewsletterException(null, error.message ?: error.javaClass.simpleName)
+				throw NewsletterException(null, error.message ?: error.javaClass.simpleName, error)
 			}
 		}
 
@@ -153,10 +163,7 @@ internal class NewsletterApiClient(
 			tags = raw.get("tags")?.takeIf { it.isJsonArray }?.asJsonArray
 				?.mapNotNull { it.primitiveString() }
 				?: emptyList(),
-			schedule = raw.get("schedule")?.takeIf { it.isJsonObject }?.let {
-				@Suppress("UNCHECKED_CAST")
-				gson.fromJson(it, Map::class.java) as? Map<String, Any?>
-			},
+			schedule = raw.get("schedule")?.takeIf { it.isJsonObject }?.let { plainMap(it.asJsonObject) },
 			timezone = raw.string("timezone"),
 			brand = raw.string("brand"),
 			category = raw.string("category"),
@@ -166,5 +173,32 @@ internal class NewsletterApiClient(
 
 	private fun JsonObject.string(key: String): String? = get(key)?.primitiveString()
 
-	private fun JsonElement.primitiveString(): String? = takeIf { it.isJsonPrimitive }?.asString
+	/** Only a JSON string, as the iOS SDK reads it: a number or a boolean is not a value here. */
+	private fun JsonElement.primitiveString(): String? =
+		takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
+	private fun plainMap(raw: JsonObject): Map<String, Any?> =
+		raw.entrySet().associate { (key, value) -> key to plainValue(value) }
+
+	/**
+	 * Gson reads every number of an untyped map as a `Double` (hour 5 becomes 5.0). Here a whole number
+	 * stays an `Int`, or a `Long` when it does not fit, so the same app code reads the schedule on iOS and Android.
+	 */
+	private fun plainValue(value: JsonElement): Any? = when {
+		value.isJsonNull -> null
+		value.isJsonObject -> plainMap(value.asJsonObject)
+		value.isJsonArray -> value.asJsonArray.map { plainValue(it) }
+		value.asJsonPrimitive.isBoolean -> value.asBoolean
+		value.asJsonPrimitive.isNumber -> {
+			val number = value.asBigDecimal
+
+			when {
+				number.scale() > 0 && number.stripTrailingZeros().scale() > 0 -> number.toDouble()
+				number >= Int.MIN_VALUE.toBigDecimal() && number <= Int.MAX_VALUE.toBigDecimal() -> number.toInt()
+				number >= Long.MIN_VALUE.toBigDecimal() && number <= Long.MAX_VALUE.toBigDecimal() -> number.toLong()
+				else -> number.toDouble()
+			}
+		}
+		else -> value.asString
+	}
 }
