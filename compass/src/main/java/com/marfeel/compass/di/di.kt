@@ -21,6 +21,8 @@ import com.marfeel.compass.experiences.ReadEditorialsManager
 import com.marfeel.compass.experiences.AndroidNetworkInfoProvider
 import com.marfeel.compass.experiences.NetworkInfoProvider
 import com.marfeel.compass.experiences.RecirculationApiClient
+import com.marfeel.compass.newsletter.NEWSLETTER_TIMEOUT_MS
+import com.marfeel.compass.newsletter.NewsletterApiClient
 import com.marfeel.compass.storage.SessionStorage
 import com.marfeel.compass.network.ApiClient
 import com.marfeel.compass.storage.Storage
@@ -32,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import com.marfeel.compass.BuildConfig
+import java.util.concurrent.TimeUnit
 
 @SuppressLint("StaticFieldLeak")
 internal object CompassComponent : CompassServiceLocator {
@@ -194,6 +197,15 @@ internal object CompassComponent : CompassServiceLocator {
     override val meteredCounter: MeteredCounter by lazy {
         MeteredCounter(cdpManager = cdpManager, metersStore = cdpMetersStore, api = cdpApiClient)
     }
+
+    // Shares the pool and the User-Agent of the experiences client, and adds the limit for the whole call.
+    override val newsletterApiClient: NewsletterApiClient by lazy {
+        NewsletterApiClient(
+            httpClient = experiencesHttpClient.newBuilder()
+                .callTimeout(NEWSLETTER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build()
+        )
+    }
 }
 
 internal interface CompassServiceLocator {
@@ -218,6 +230,7 @@ internal interface CompassServiceLocator {
     val cdpConsentMemoryStore: CdpConsentMemoryStore
     val cdpManager: CdpManager
     val meteredCounter: MeteredCounter
+    val newsletterApiClient: NewsletterApiClient
     fun getPing(): IngestPing
     fun getRFV(): GetRFV
     fun getPingMultimedia(): MultimediaPing
