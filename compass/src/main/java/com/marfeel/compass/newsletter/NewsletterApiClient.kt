@@ -167,6 +167,9 @@ internal class NewsletterApiClient(
 			timezone = raw.string("timezone"),
 			brand = raw.string("brand"),
 			category = raw.string("category"),
+			subscribersOnly = raw.get("subscribersOnly")
+				?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+				?: false,
 			state = raw.string("state")
 		)
 	}

@@ -6,6 +6,9 @@ package com.marfeel.compass.newsletter.model
  * [state] is [NewsletterState.SUBSCRIBED] or [NewsletterState.NOT_SUBSCRIBED]. It is null when the SDK
  * has no master id for the reader yet: the CDP is off, the reader refused consent, or no resolve ended.
  *
+ * [subscribersOnly] is display data only: Marfeel does not restrict who subscribes, so the app (or the
+ * server of the publisher) decides whom its form lets subscribe.
+ *
  * [schedule] is the schedule as stored. The hour and minute of each slot are in [timezone] (IANA).
  * Its values are `String`, `Boolean`, `Int` (`Long` when the number does not fit, `Double` when it has
  * decimals), `List<Any?>` and `Map<String, Any?>`.
@@ -21,6 +24,7 @@ data class Newsletter(
 	val timezone: String? = null,
 	val brand: String? = null,
 	val category: String? = null,
+	val subscribersOnly: Boolean = false,
 	val state: String? = null
 )
 

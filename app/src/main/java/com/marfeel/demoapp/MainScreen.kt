@@ -523,7 +523,7 @@ fun MainScreen(
 								val list = newsletters.getNewsletters()
 								listedNewsletters = list
 								if (list.isEmpty()) "No newsletters listed"
-								else list.joinToString("\n") { "${it.name} (${it.id}): ${it.state ?: "no state"}" }
+								else list.joinToString("\n") { "${it.name} (${it.id}): ${it.state ?: "no state"}${if (it.subscribersOnly) " [subscribers only]" else ""}" }
 							} catch (error: NewsletterException) {
 								describeNewsletterError(error)
 							}
