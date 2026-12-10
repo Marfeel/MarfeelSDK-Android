@@ -56,6 +56,9 @@ import com.marfeel.compass.experiences.model.Experience
 import com.marfeel.compass.experiences.model.ExperienceFamily
 import com.marfeel.compass.experiences.model.ExperienceType
 import com.marfeel.compass.experiences.model.RecirculationLink
+import com.marfeel.compass.newsletter.Newsletters
+import com.marfeel.compass.newsletter.model.Newsletter
+import com.marfeel.compass.newsletter.model.NewsletterException
 import com.marfeel.compass.tracker.CompassTracking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -474,6 +477,107 @@ fun MainScreen(
 					text = linkStatus,
 					color = Color.Gray,
 					modifier = Modifier.padding(top = 4.dp),
+					style = TextStyle.Default.copy(fontSize = 12.sp)
+				)
+			}
+
+			Text(
+				text = "Newsletters",
+				color = Color.Black,
+				style = titleStyle,
+				modifier = Modifier.padding(top = 32.dp, bottom = 8.dp)
+			)
+			Text(
+				text = "List the newsletters of the site, read the sample of the first one and subscribe an email to it. The state shows only when the CDP knows the reader.",
+				color = Color.Gray,
+				modifier = Modifier.padding(bottom = 8.dp),
+				style = TextStyle.Default.copy(fontSize = 12.sp)
+			)
+
+			var newsletterEmail by remember { mutableStateOf("") }
+			var newsletterResult by remember { mutableStateOf("") }
+			var listedNewsletters by remember { mutableStateOf<List<Newsletter>>(emptyList()) }
+			val newsletters = remember { Newsletters.getInstance() }
+			val describeNewsletterError: (NewsletterException) -> String = {
+				"Error (status ${it.status ?: "none"}): ${it.message}"
+			}
+
+			TextField(
+				modifier = Modifier.fillMaxWidth(),
+				value = newsletterEmail,
+				onValueChange = { newsletterEmail = it },
+				label = { Text("Email") }
+			)
+			Row(
+				modifier = Modifier
+					.fillMaxWidth()
+					.padding(top = 16.dp),
+				horizontalArrangement = Arrangement.SpaceEvenly
+			) {
+				FloatingActionButton(
+					backgroundColor = Color(0xFF1A2149),
+					onClick = {
+						newsletterResult = "Loading…"
+						coroutineScope.launch {
+							newsletterResult = try {
+								val list = newsletters.getNewsletters()
+								listedNewsletters = list
+								if (list.isEmpty()) "No newsletters listed"
+								else list.joinToString("\n") { "${it.name} (${it.id}): ${it.state ?: "no state"}${if (it.subscribersOnly) " [subscribers only]" else ""}" }
+							} catch (error: NewsletterException) {
+								describeNewsletterError(error)
+							}
+						}
+					}
+				) {
+					Text(text = "List", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
+				}
+				FloatingActionButton(
+					backgroundColor = Color(0xFF1A2149),
+					onClick = {
+						val first = listedNewsletters.firstOrNull() ?: return@FloatingActionButton
+						newsletterResult = "Loading…"
+						coroutineScope.launch {
+							newsletterResult = try {
+								val html = newsletters.getSampleEdition(first.id)
+								"Sample of ${first.name}: ${html.length} characters\n${html.take(300)}"
+							} catch (error: NewsletterException) {
+								describeNewsletterError(error)
+							}
+						}
+					}
+				) {
+					Text(text = "Sample", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
+				}
+				FloatingActionButton(
+					backgroundColor = Color(0xFF641172),
+					onClick = {
+						val first = listedNewsletters.firstOrNull() ?: return@FloatingActionButton
+						val email = newsletterEmail.trim()
+						newsletterResult = "Subscribing…"
+						coroutineScope.launch {
+							newsletterResult = try {
+								newsletters.subscribe(listOf(first.id), email)
+									.joinToString("\n") { "${it.id}: ${it.status}" }
+							} catch (error: NewsletterException) {
+								describeNewsletterError(error)
+							}
+						}
+					}
+				) {
+					Text(text = "Subscribe", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
+				}
+			}
+			if (newsletterResult.isNotEmpty()) {
+				Text(
+					text = newsletterResult,
+					color = Color.Black,
+					modifier = Modifier
+						.fillMaxWidth()
+						.padding(top = 8.dp)
+						.clip(RoundedCornerShape(4.dp))
+						.background(Color(0xFFF0F0F0))
+						.padding(12.dp),
 					style = TextStyle.Default.copy(fontSize = 12.sp)
 				)
 			}

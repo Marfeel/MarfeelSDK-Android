@@ -36,11 +36,12 @@ Toolchain is pinned: AGP 7.4.2, Kotlin 1.8.0, JVM target 1.8, `compileSdk 33`, `
 
 ### Entry points (public API surface)
 
-Three singletons accessed via `getInstance()`:
+Singletons accessed via `getInstance()` (plus `Cdp`, below):
 
 1. **`CompassTracking`** (`tracker/CompassTracker.kt`) — pageview/screen tracking, session vars, user identity, scroll tracking, conversions, RFV. Must be initialized first via `CompassTracking.initialize(context, accountId, tech)`.
 2. **`Experiences`** (`experiences/Experiences.kt`) — fetches server-configured experiences for the currently-tracked page, with type/family filtering and optional content resolution. Also exposes lifecycle tracking methods (`trackEligible`, `trackImpression`, `trackClick`, `trackClose`).
 3. **`Recirculation`** (`experiences/Recirculation.kt`) — lower-level recirculation event tracking keyed by module name.
+4. **`Newsletters`** (`newsletter/Newsletters.kt`) — lists the newsletters of the site, reads a sample edition and subscribes the reader. A port of the web `packages/newsletter`; unlike the rest of the SDK its calls throw (`NewsletterException` with the HTTP status). See `docs/newsletter-api.md`.
 
 `Experiences.trackImpression` bumps frequency-cap counters **and** delegates recirculation to `Recirculation`. `Experiences.trackClose` only bumps the close counter — it does not touch recirculation.
 
