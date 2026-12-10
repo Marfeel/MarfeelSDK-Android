@@ -4,8 +4,8 @@ import com.google.gson.JsonObject
 
 /**
  * A test group whose variant comes from a user var the client sets, instead of our hash
- * (web SDK: croupier `experiments/userVar.ts`). The only reader of the `source`,
- * `userVarKey`, `userVarMapping` and `fallbackVariantId` fields of a group.
+ * (web SDK: croupier `experiments/userVar.ts`). The only reader of the `userVarKey`,
+ * `userVarMapping` and `fallbackVariantId` fields of a group (see also [CookieGroup]).
  */
 internal object UserVarGroup {
 	private const val SOURCE_USER_VAR = "USER_VAR"
