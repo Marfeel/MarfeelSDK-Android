@@ -61,12 +61,15 @@ internal class ExperimentManager(
 			for ((groupId, groupValue) in groups.entrySet()) {
 				if (!groupValue.isJsonObject) continue
 				val groupObj = groupValue.asJsonObject
-				val rawVariants = groupObj.get("variants")?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
 
+				// Before the variants check: a cookie group without variants is out of the
+				// test too. Skipping it would serve every member of the group.
 				if (CookieGroup.isCookie(groupObj)) {
 					dropped.add(groupId)
 					continue
 				}
+
+				val rawVariants = groupObj.get("variants")?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
 
 				if (UserVarGroup.isUserVar(groupObj)) {
 					val variantId = UserVarGroup.resolveVariant(groupObj, userVars)
