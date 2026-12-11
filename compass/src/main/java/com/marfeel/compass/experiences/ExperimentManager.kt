@@ -21,7 +21,7 @@ internal class ExperimentManager(
 	private val evaluator = ExperimentEvaluator(random)
 	private val lock = Any()
 
-	// User-var groups the reader is out of, as of the last response.
+	// User-var and cookie groups the reader is out of, as of the last response.
 	private var outOfTestGroups: Set<String> = emptySet()
 
 	companion object {
@@ -41,6 +41,12 @@ internal class ExperimentManager(
 	 * read on every fetch so the reader follows its current value (no hash, no weights,
 	 * no kept assignment). A missing or unmapped value without a fallback variant takes the
 	 * reader out of the test: no assignment, no user var, nothing served from the group.
+	 *
+	 * A group with `source: COOKIE` always takes the reader out of the test, with or
+	 * without a fallback variant and whatever its weights: the web SDK reads a site cookie,
+	 * and a native app has no site cookie. An assignment stored earlier for the group is
+	 * cleared and its user var is removed. The group stays out of the test instead of being
+	 * ignored, because a group missing from the response serves every experience.
 	 */
 	fun handleExperimentGroups(groups: JsonObject?) {
 		if (groups == null) return
@@ -55,6 +61,14 @@ internal class ExperimentManager(
 			for ((groupId, groupValue) in groups.entrySet()) {
 				if (!groupValue.isJsonObject) continue
 				val groupObj = groupValue.asJsonObject
+
+				// Before the variants check: a cookie group without variants is out of the
+				// test too. Skipping it would serve every member of the group.
+				if (CookieGroup.isCookie(groupObj)) {
+					dropped.add(groupId)
+					continue
+				}
+
 				val rawVariants = groupObj.get("variants")?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
 
 				if (UserVarGroup.isUserVar(groupObj)) {

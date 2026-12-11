@@ -1,6 +1,7 @@
 package com.marfeel.compass.experiences
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.marfeel.compass.experiences.model.Experience
 import com.marfeel.compass.experiences.model.ExperienceContentType
@@ -89,6 +90,22 @@ class ExperimentManagerTest {
 			}
 		})
 		return JsonObject().apply { add("testGroup", group) }
+	}
+
+	/** A `testGroup` assigned by the `plan` cookie on the web, with 50/50 weights. */
+	private fun makeCookieGroups(fallback: String? = null): JsonObject {
+		val groups = makeExperimentGroups()
+		val group = groups.getAsJsonObject("testGroup")
+		group.addProperty("source", "COOKIE")
+		group.addProperty("cookieName", "plan")
+		group.add("cookieMapping", JsonArray().apply {
+			add(JsonObject().apply {
+				addProperty("value", "premium")
+				addProperty("variantId", "variant_a")
+			})
+		})
+		fallback?.let { group.addProperty("fallbackVariantId", it) }
+		return groups
 	}
 
 	private fun testGroupExperiences() = listOf(
@@ -643,6 +660,116 @@ class ExperimentManagerTest {
 		manager.setAssignment("testGroup", "variant_a")
 
 		assertEquals(2, manager.evaluate(testGroupExperiences()).size)
+	}
+
+	// endregion
+
+	// region Cookie groups
+
+	@Test
+	fun `cookie group without fallback leaves the reader out of the test`() {
+		val manager = makeManager(userId = mixedUid)
+
+		manager.handleExperimentGroups(makeCookieGroups())
+
+		assertTrue(manager.getAssignments().isEmpty())
+		assertTrue(manager.getTargetingEntries().isEmpty())
+		assertTrue(userVarWrites.isEmpty())
+		assertTrue(manager.evaluate(testGroupExperiences()).isEmpty())
+	}
+
+	@Test
+	fun `cookie group with fallback still leaves the reader out of the test`() {
+		val manager = makeManager(userId = mixedUid)
+
+		manager.handleExperimentGroups(makeCookieGroups(fallback = "variant_b"))
+
+		assertTrue(manager.getAssignments().isEmpty())
+		assertTrue(userVarWrites.isEmpty())
+		assertTrue(manager.evaluate(testGroupExperiences()).isEmpty())
+	}
+
+	@Test
+	fun `cookie group does not take the user var path`() {
+		val manager = makeManager(userId = mixedUid)
+		userVars["plan"] = "premium"
+		val groups = makeCookieGroups()
+		groups.getAsJsonObject("testGroup").apply {
+			addProperty("userVarKey", "plan")
+			add("userVarMapping", JsonArray().apply {
+				add(JsonObject().apply {
+					addProperty("value", "premium")
+					addProperty("variantId", "variant_a")
+				})
+			})
+		}
+
+		manager.handleExperimentGroups(groups)
+
+		assertTrue(manager.getAssignments().isEmpty())
+		assertTrue(userVarWrites.isEmpty())
+	}
+
+	@Test
+	fun `cookie group is not split by weight`() {
+		val manager = makeManager(userId = null, random = FailingRandom)
+
+		manager.handleExperimentGroups(makeCookieGroups())
+
+		assertNull(manager.getAssignments()["testGroup"])
+		assertTrue(manager.evaluate(testGroupExperiences()).isEmpty())
+	}
+
+	@Test
+	fun `cookie group with variants without weight leaves the reader out of the test`() {
+		val manager = makeManager(userId = mixedUid)
+		val groups = makeCookieGroups()
+		groups.getAsJsonObject("testGroup").getAsJsonArray("variants")
+			.forEach { it.asJsonObject.remove("weight") }
+
+		manager.handleExperimentGroups(groups)
+
+		assertTrue(manager.getAssignments().isEmpty())
+		assertTrue(manager.evaluate(testGroupExperiences()).isEmpty())
+	}
+
+	@Test
+	fun `cookie group without variants leaves the reader out of the test`() {
+		val manager = makeManager(userId = mixedUid)
+		val missing = makeCookieGroups().apply { getAsJsonObject("testGroup").remove("variants") }
+		val nullVariants = makeCookieGroups().apply { getAsJsonObject("testGroup").add("variants", JsonNull.INSTANCE) }
+
+		for (groups in listOf(missing, nullVariants)) {
+			manager.handleExperimentGroups(groups)
+
+			assertTrue(manager.getAssignments().isEmpty())
+			assertTrue(manager.evaluate(testGroupExperiences()).isEmpty())
+		}
+	}
+
+	@Test
+	fun `cookie group clears a stored assignment and its user var`() {
+		val manager = makeManager(userId = mixedUid)
+		manager.handleExperimentGroups(makeExperimentGroups())
+		assertNotNull(manager.getAssignments()["testGroup"])
+		assertNotNull(userVars["mrfExperiment_testGroup"])
+
+		manager.handleExperimentGroups(makeCookieGroups(fallback = "variant_a"))
+
+		assertTrue(manager.getAssignments().isEmpty())
+		assertNull(userVars["mrfExperiment_testGroup"])
+		assertEquals(listOf("mrfExperiment_testGroup"), userVarRemovals)
+	}
+
+	@Test
+	fun `cookie group does not take other groups out of the test`() {
+		val manager = makeManager(userId = mixedUid)
+		val groups = makeCookieGroups()
+		groups.add("otherGroup", makeExperimentGroups().get("testGroup"))
+
+		manager.handleExperimentGroups(groups)
+
+		assertEquals(setOf("otherGroup"), manager.getAssignments().keys)
 	}
 
 	// endregion
