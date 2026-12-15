@@ -4,5 +4,6 @@ androidLibraryPipeline(
     repoName: 'MarfeelSDK-Android',
     gradleModule: 'compass',
     groupPath: 'com/marfeel/compass',
-    artifacts: ['views', 'compose']
+    artifacts: ['views', 'compose'],
+    credentialsId: 'AWS_MAVEN_COMPASSRW'
 )
