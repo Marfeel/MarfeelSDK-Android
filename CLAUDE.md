@@ -25,7 +25,8 @@ The `:compass` library has two product flavors on a single `ui` dimension: `view
 ./gradlew :compass:testViewsUiDebugUnitTest --tests "com.marfeel.compass.experiences.ExperiencesTrackerTest"
 ./gradlew :compass:testViewsUiDebugUnitTest --tests "*.WholeModuleAugmenterTest.first_eligible_appends_sentinel"
 ./gradlew :compass:dokkaHtml                       # generate API docs into compass/build/dokka
-./gradlew :compass:publish                         # publish to Nexus (requires JENKINS_PWD env var)
+./gradlew :compass:publishAllPublicationsToNexusRepository   # publish to Nexus (requires JENKINS_PWD env var)
+./gradlew :compass:publishAllPublicationsToLocalRepository   # write the Maven repository layout to compass/build/maven-repo
 ```
 
 Unit tests use JUnit 4 + Robolectric + MockK + OkHttp MockWebServer. There is no lint task wired beyond Android's defaults.

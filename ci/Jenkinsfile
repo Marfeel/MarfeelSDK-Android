@@ -1,20 +1,8 @@
-pipeline {
-    agent any
-    stages {
-        stage('Build') {
-            steps {
-                echo "Triggering release notes"
-            }
-        }
-    }
-    post {
-        success {
-            build job: 'release-notes',
-                wait: false,
-                parameters: [
-                    string(name: 'REPO_NAME', value: 'MarfeelSDK-Android'),
-                    string(name: 'COMMIT_HASH', value: env.GIT_COMMIT)
-                ]
-        }
-    }
-}
+@Library('jenkins-shared-library-prod') _
+
+androidLibraryPipeline(
+    repoName: 'MarfeelSDK-Android',
+    gradleModule: 'compass',
+    groupPath: 'com/marfeel/compass',
+    artifacts: ['views', 'compose']
+)
