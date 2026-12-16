@@ -1,9 +1,6 @@
 buildscript {
 	repositories {
 		google()
-		maven {
-			url "https://repositories.mrf.io/nexus/repository/mvn-marfeel-public/"
-		}
 	}
 	dependencies {
 		classpath 'com.android.tools.build:gradle:7.4.2'

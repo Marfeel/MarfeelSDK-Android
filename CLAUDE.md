@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Marfeel Compass SDK for Android — a Kotlin Android library published as a Maven artifact (`com.marfeel.compass:views` / `com.marfeel.compass:compose`) to `repositories.mrf.io`. It instruments native Android apps for analytics tracking (pings, RFV), conversions, multimedia tracking, and an Experiences API for server-configured content (recirculation, recommenders, paywalls, experiments, etc.).
+Marfeel Compass SDK for Android — a Kotlin Android library published as a Maven artifact (`com.marfeel.compass:views` / `com.marfeel.compass:compose`) to `https://maven.mrf.io/`. It instruments native Android apps for analytics tracking (pings, RFV), conversions, multimedia tracking, and an Experiences API for server-configured content (recirculation, recommenders, paywalls, experiments, etc.).
 
 Module layout:
 - `:compass` — the SDK library (`com.android.library`), the only artifact consumers install
@@ -25,7 +25,6 @@ The `:compass` library has two product flavors on a single `ui` dimension: `view
 ./gradlew :compass:testViewsUiDebugUnitTest --tests "com.marfeel.compass.experiences.ExperiencesTrackerTest"
 ./gradlew :compass:testViewsUiDebugUnitTest --tests "*.WholeModuleAugmenterTest.first_eligible_appends_sentinel"
 ./gradlew :compass:dokkaHtml                       # generate API docs into compass/build/dokka
-./gradlew :compass:publishAllPublicationsToNexusRepository   # publish to Nexus (requires JENKINS_PWD env var)
 ./gradlew :compass:publishAllPublicationsToLocalRepository   # write the Maven repository layout to compass/build/maven-repo
 ```
 

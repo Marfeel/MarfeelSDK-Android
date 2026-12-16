@@ -71,14 +71,6 @@ afterEvaluate {
     publishing {
         repositories {
             maven {
-                name = "nexus"
-                url "https://repositories.mrf.io/nexus/repository/mvn-marfeel-public/"
-                credentials {
-                    username "jenkins"
-                    password System.getenv("JENKINS_PWD")
-                }
-            }
-            maven {
                 name = "local"
                 url = layout.buildDirectory.dir('maven-repo')
             }
