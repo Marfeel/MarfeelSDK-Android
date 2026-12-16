@@ -21,6 +21,9 @@ import com.marfeel.compass.experiences.ReadEditorialsManager
 import com.marfeel.compass.experiences.AndroidNetworkInfoProvider
 import com.marfeel.compass.experiences.NetworkInfoProvider
 import com.marfeel.compass.experiences.RecirculationApiClient
+import com.marfeel.compass.features.SDK_FEATURES_TIMEOUT_MS
+import com.marfeel.compass.features.SdkFeaturesApiClient
+import com.marfeel.compass.features.SdkFeaturesStore
 import com.marfeel.compass.newsletter.NEWSLETTER_TIMEOUT_MS
 import com.marfeel.compass.newsletter.NewsletterApiClient
 import com.marfeel.compass.storage.SessionStorage
@@ -206,6 +209,22 @@ internal object CompassComponent : CompassServiceLocator {
                 .build()
         )
     }
+
+    // Same pool and User-Agent as the experiences client, with a limit for the whole call.
+    override val sdkFeaturesApiClient: SdkFeaturesApiClient by lazy {
+        SdkFeaturesApiClient(
+            httpClient = experiencesHttpClient.newBuilder()
+                .callTimeout(SDK_FEATURES_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build()
+        )
+    }
+
+    // Its own file: the setting of the site must stay on disk whatever the reader's consent is.
+    override val sdkFeaturesStore: SdkFeaturesStore by lazy {
+        val context = this.context
+        checkNotNull(context)
+        SdkFeaturesStore(context.getSharedPreferences("CompassSdkFeatures", Context.MODE_PRIVATE))
+    }
 }
 
 internal interface CompassServiceLocator {
@@ -231,6 +250,8 @@ internal interface CompassServiceLocator {
     val cdpManager: CdpManager
     val meteredCounter: MeteredCounter
     val newsletterApiClient: NewsletterApiClient
+    val sdkFeaturesApiClient: SdkFeaturesApiClient
+    val sdkFeaturesStore: SdkFeaturesStore
     fun getPing(): IngestPing
     fun getRFV(): GetRFV
     fun getPingMultimedia(): MultimediaPing

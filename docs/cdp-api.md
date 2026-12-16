@@ -18,7 +18,12 @@ Architecture reference for the Customer Data Platform layer in `compass/src/main
 
 Two independent gates — do not conflate them.
 
-- **CDP enabled**: `initialize(..., enableCdp = true)`, stored in `SessionStorage.readCdpEnabled()`. Off → everything is inert (no network, `null` / `false` / empty answers).
+- **CDP enabled**: the setting of the site decides, held in `SessionStorage.readCdpEnabled()`. Off → everything is inert (no network, `null` / `false` / empty answers).
+  - The SDK reads the setting from `GET <SDK_FEATURES_BASE_URL>/site/sdk/features?siteId=<accountId>` → `200 {"hasCdp": true|false}` (`features/SdkFeaturesApiClient`; fields that are not known are ignored) and keeps the last answer per account in its own SharedPreferences file `CompassSdkFeatures` (`features/SdkFeaturesStore`), not in `Storage`, which goes in-memory when the reader refuses consent.
+  - `initialize` uses the stored answer of any age when there is one, else the `enableCdp` argument. `enableCdp` is **deprecated**: it is only the starting value until the setting of the site is known.
+  - Refresh: at `initialize` and on each app resume (`CompassTracker.configureSession`), in the background, when the last attempt is missing or older than 30 minutes. The attempt time is written before the request, so a failing endpoint gets at most one request per 30 minutes. Any failure (network, a status that is not 2xx, bad JSON) changes nothing and never blocks or throws.
+  - Answer `true` while the CDP is off: it turns on in the running session (the flag, a resolve, the link of the stored login). The identity-resolved hook is registered at every `initialize` for this; it fires only while the CDP is on.
+  - Answer `false` while the CDP is on: only saved. It applies at the next app start; the CDP never stops in the middle of a session.
 - **CMP (personalization) consent**: `CdpManager.hasConsent()` = enabled **and** `storage.readUserConsent() != false` (unknown allows). Gates resolve, link, delete, update, segment sync and meters.
 - **Publisher consents** (`trackConsent` / `getConsent` / `hasConsent` on `Cdp`) are gated **only** on CDP enabled, never on CMP consent.
 

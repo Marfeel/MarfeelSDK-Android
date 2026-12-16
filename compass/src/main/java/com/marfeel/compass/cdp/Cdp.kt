@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
  * them). Superseded names stay as deprecated delegates.
  *
  * Everything here is inert — no network, `null` / `false` / empty answers — unless the
- * SDK was initialized with `enableCdp = true`. Identity calls are additionally gated
+ * CDP is on, which the setting of the site decides (the deprecated `enableCdp` argument
+ * is only the starting value until that setting is known). Identity calls are additionally gated
  * on personalization consent (`CompassTracking.setUserConsent`); the publisher-consent
  * calls ([trackConsent], [getConsent], [hasConsent]) deliberately are **not**.
  */

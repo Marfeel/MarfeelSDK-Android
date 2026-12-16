@@ -22,6 +22,7 @@ android {
         buildConfigField "String", "COMPASS_RFV_BASE_URL", "\"https://compassdata.mrf.io\""
         buildConfigField "String", "EXPERIENCES_BASE_URL", "\"https://flowcards.mrf.io\""
             buildConfigField "String", "CDP_BASE_URL", "\"https://events.newsroom.bi\""
+        buildConfigField "String", "SDK_FEATURES_BASE_URL", "\"https://api.newsroom.bi/api\""
         buildConfigField "String", "VERSION", "\"$compassVersion\""
         buildConfigField "String", "API_VERSION", "\"$apiVersion\""
     }

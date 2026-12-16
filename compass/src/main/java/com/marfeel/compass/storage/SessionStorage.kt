@@ -40,6 +40,8 @@ internal class SessionStorage(private val storage: Storage) {
 	private var pageMetrics: MutableMap<String, Int> = ConcurrentHashMap()
 	private var pageTechnology: Int? = null
 	private var recirculationSource: String? = null
+	// Also written from a background thread when the setting of the site arrives.
+	@Volatile
 	private var cdpEnabled: Boolean = false
 
 	fun updateAccountId(id: String) {
