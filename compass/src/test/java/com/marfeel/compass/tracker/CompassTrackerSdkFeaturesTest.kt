@@ -88,8 +88,8 @@ internal class CompassTrackerSdkFeaturesTest {
 		withTimeout(5_000) { CompassTracker.featuresRefreshJob?.join() }
 	}
 
-	private fun start(accountId: String = account, enableCdp: Boolean = false) {
-		CompassTracker.initialize(accountId, 4, enableCdp)
+	private fun start(accountId: String = account) {
+		CompassTracker.initialize(accountId, 4)
 		awaitRefresh()
 	}
 
@@ -103,11 +103,11 @@ internal class CompassTrackerSdkFeaturesTest {
 	// region the value at the start
 
 	@Test
-	fun `a stored true turns the CDP on although enableCdp is false`() {
+	fun `a stored true turns the CDP on at the start`() {
 		store.save(account, true)
 		store.markAttempt(account)
 
-		CompassTracker.initialize(account, 4, enableCdp = false)
+		CompassTracker.initialize(account, 4)
 
 		assertTrue(cdpEnabled())
 		verify(exactly = 1) { CdpTracker.relinkSiteUserId(any()) }
@@ -115,11 +115,11 @@ internal class CompassTrackerSdkFeaturesTest {
 	}
 
 	@Test
-	fun `a stored false keeps the CDP off although enableCdp is true`() {
+	fun `a stored false keeps the CDP off at the start`() {
 		store.save(account, false)
 		store.markAttempt(account)
 
-		CompassTracker.initialize(account, 4, enableCdp = true)
+		CompassTracker.initialize(account, 4)
 
 		assertFalse(cdpEnabled())
 		verify(exactly = 0) { CdpTracker.relinkSiteUserId(any()) }
@@ -132,41 +132,33 @@ internal class CompassTrackerSdkFeaturesTest {
 		store.markAttempt(account)
 		now += 100 * SDK_FEATURES_REFRESH_MS
 
-		start(enableCdp = false)
+		start()
 
 		assertTrue(cdpEnabled())
 	}
 
 	@Test
-	fun `with nothing stored the CDP flag is the enableCdp argument`() {
-		start(enableCdp = true)
-		assertTrue(cdpEnabled())
+	fun `with nothing stored the CDP is off at the start`() {
+		start()
+
 		assertNull(store.read(account))
-
-		start(enableCdp = false)
 		assertFalse(cdpEnabled())
-	}
-
-	@Test
-	fun `with nothing stored the start without enableCdp leaves the CDP off`() {
-		CompassTracker.initialize(account, 4)
-		awaitRefresh()
-
-		assertFalse(cdpEnabled())
+		verify(exactly = 0) { CdpTracker.relinkSiteUserId(any()) }
+		verify(exactly = 0) { CdpTracker.onSessionStart() }
 	}
 
 	@Test
 	fun `the stored answer of another account is not used`() {
 		store.save("42", true)
 
-		start(enableCdp = false)
+		start()
 
 		assertFalse(cdpEnabled())
 	}
 
 	@Test
 	fun `the identity hook is registered also with the CDP off`() {
-		start(enableCdp = false)
+		start()
 
 		verify(exactly = 1) { CdpTracker.registerOnIdentityResolved(any(), any(), any(), any()) }
 	}
@@ -179,7 +171,7 @@ internal class CompassTrackerSdkFeaturesTest {
 	fun `an answer of true is saved and turns the CDP on in the running session`() {
 		coEvery { client.fetch(account) } returns SdkFeatures(hasCdp = true)
 
-		start(enableCdp = false)
+		start()
 
 		assertEquals(true, store.read(account))
 		assertTrue(cdpEnabled())
@@ -190,9 +182,12 @@ internal class CompassTrackerSdkFeaturesTest {
 
 	@Test
 	fun `an answer of true with the CDP already on starts nothing again`() {
+		store.save(account, true)
 		coEvery { client.fetch(account) } returns SdkFeatures(hasCdp = true)
 
-		start(enableCdp = true)
+		start()
+
+		coVerify(exactly = 1) { client.fetch(account) }
 
 		assertEquals(true, store.read(account))
 		assertTrue(cdpEnabled())
@@ -203,15 +198,17 @@ internal class CompassTrackerSdkFeaturesTest {
 
 	@Test
 	fun `an answer of false with the CDP on is saved and the CDP stays on until the next start`() {
+		store.save(account, true)
 		coEvery { client.fetch(account) } returns SdkFeatures(hasCdp = false)
 
-		start(enableCdp = true)
+		start()
 
+		coVerify(exactly = 1) { client.fetch(account) }
 		assertEquals(false, store.read(account))
 		assertTrue(cdpEnabled())
 
 		// The next start uses the stored answer.
-		CompassTracker.initialize(account, 4, enableCdp = true)
+		CompassTracker.initialize(account, 4)
 		assertFalse(cdpEnabled())
 	}
 
@@ -219,7 +216,7 @@ internal class CompassTrackerSdkFeaturesTest {
 	fun `an answer of false with the CDP off is saved and the CDP stays off`() {
 		coEvery { client.fetch(account) } returns SdkFeatures(hasCdp = false)
 
-		start(enableCdp = false)
+		start()
 
 		assertEquals(false, store.read(account))
 		assertFalse(cdpEnabled())
@@ -231,7 +228,7 @@ internal class CompassTrackerSdkFeaturesTest {
 		store.save(account, false)
 		coEvery { client.fetch(account) } returns SdkFeatures(hasCdp = true)
 
-		start(enableCdp = false)
+		start()
 
 		assertEquals(true, store.read(account))
 		assertTrue(cdpEnabled())
@@ -244,22 +241,30 @@ internal class CompassTrackerSdkFeaturesTest {
 
 	@Test
 	fun `no answer saves nothing and changes nothing`() {
-		start(enableCdp = false)
+		start()
 		assertNull(store.read(account))
 		assertFalse(cdpEnabled())
-
-		now += SDK_FEATURES_REFRESH_MS
-		start(enableCdp = true)
-		assertNull(store.read(account))
-		assertTrue(cdpEnabled())
 
 		verify(exactly = 0) { CdpTracker.onSessionStart() }
 	}
 
 	@Test
+	fun `no answer with the CDP on keeps the stored answer and the CDP on`() {
+		store.save(account, true)
+
+		start()
+
+		coVerify(exactly = 1) { client.fetch(account) }
+		assertEquals(true, store.read(account))
+		assertTrue(cdpEnabled())
+	}
+
+	@Test
 	fun `a failed attempt counts, so a resume inside the refresh time asks nothing`() {
-		start(enableCdp = false)
+		start()
 		assertTrue(store.isFresh(account))
+		assertNull(store.read(account))
+		assertFalse(cdpEnabled())
 
 		resume()
 		now += SDK_FEATURES_REFRESH_MS - 1
@@ -270,7 +275,7 @@ internal class CompassTrackerSdkFeaturesTest {
 
 	@Test
 	fun `a resume after the refresh time asks again and applies the answer`() {
-		start(enableCdp = false)
+		start()
 		assertFalse(cdpEnabled())
 
 		now += SDK_FEATURES_REFRESH_MS
@@ -286,9 +291,9 @@ internal class CompassTrackerSdkFeaturesTest {
 	@Test
 	fun `a second start inside the refresh time asks nothing`() {
 		coEvery { client.fetch(account) } returns SdkFeatures(hasCdp = true)
-		start(enableCdp = false)
+		start()
 
-		start(enableCdp = false)
+		start()
 
 		coVerify(exactly = 1) { client.fetch(any()) }
 		assertTrue(cdpEnabled())
@@ -298,7 +303,7 @@ internal class CompassTrackerSdkFeaturesTest {
 	fun `a request that throws changes nothing and the next one still runs`() {
 		coEvery { client.fetch(account) } throws IllegalStateException("boom")
 
-		start(enableCdp = false)
+		start()
 
 		assertNull(store.read(account))
 		assertFalse(cdpEnabled())
@@ -314,20 +319,21 @@ internal class CompassTrackerSdkFeaturesTest {
 	fun `a store that fails does not break the start`() {
 		every { CompassComponent.sdkFeaturesStore } throws IllegalStateException("no context")
 
-		start(enableCdp = true)
+		start()
 
-		assertTrue(cdpEnabled())
+		assertFalse(cdpEnabled())
+		verify(exactly = 1) { CdpTracker.registerOnIdentityResolved(any(), any(), any(), any()) }
 		coVerify(exactly = 0) { client.fetch(any()) }
 	}
 
 	@Test
 	fun `an account id that is not 1 to 10 digits is never asked for`() {
 		listOf("acct-id", "", "12345678901", "16 59").forEach { id ->
-			start(accountId = id, enableCdp = true)
+			start(accountId = id)
 
 			assertNull(CompassTracker.featuresRefreshJob)
 			assertFalse(store.isFresh(id))
-			assertTrue(cdpEnabled())
+			assertFalse(cdpEnabled())
 		}
 
 		coVerify(exactly = 0) { client.fetch(any()) }

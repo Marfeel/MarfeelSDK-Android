@@ -2,7 +2,6 @@ package com.marfeel.compass.tracker
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ScrollView
@@ -325,38 +324,11 @@ interface CompassTracking {
             accountId: String,
             tech: Int = androidPageType
         ) {
-            startTracker(context, accountId, tech, enableCdp = false)
-        }
-
-        /**
-         * Prepare the Compass SDK to track the pages.
-         *
-         * @param context The Android Context.
-         * @param accountId Compass account id.
-         * @param tech PageTechnology. Only values greater than 100 or 4 or 11, which represents android, are accepted.
-         * @param enableCdp the starting value of the CDP subsystem, used only until the setting of the
-         * site is known. Once the server answered, its answer decides and this value is ignored.
-         */
-        @Deprecated(
-            message = "The setting of the site decides if the CDP is on. enableCdp is only the " +
-                "starting value until that setting is known. Use initialize(context, accountId, tech).",
-            replaceWith = ReplaceWith("initialize(context, accountId, tech)")
-        )
-        fun initialize(
-            context: Context,
-            accountId: String,
-            tech: Int = androidPageType,
-            enableCdp: Boolean
-        ) {
-            startTracker(context, accountId, tech, enableCdp)
-        }
-
-        private fun startTracker(context: Context, accountId: String, tech: Int, enableCdp: Boolean) {
             require(tech > 100 || androidCorePageTypes.contains(tech)) { bannedPageTechnologyValue }
 
             CompassComponent.context = context.applicationContext
             if (!CompassTracker.initialized) {
-                CompassTracker.initialize(accountId, tech, enableCdp)
+                CompassTracker.initialize(accountId, tech)
             }
         }
 
@@ -432,17 +404,15 @@ internal object CompassTracker : CompassTracking {
     internal var featuresRefreshJob: Job? = null
 
     /**
-     * [enableCdp] is only the starting value: the setting of the site, once the server
-     * answered it for this account, decides.
+     * The CDP starts with the stored setting of the site for this account, and off when
+     * nothing is stored yet.
      */
-    internal fun initialize(accountId: String, tech: Int, enableCdp: Boolean = false) {
+    internal fun initialize(accountId: String, tech: Int) {
         sessionStorage.updateAccountId(accountId)
         sessionStorage.setPageTechnology(tech)
 
-        val stored = readStoredHasCdp(accountId)
-        val cdp = stored ?: enableCdp
+        val cdp = readStoredHasCdp(accountId) ?: false
         sessionStorage.setCdpEnabled(cdp)
-        if (stored == false && enableCdp) warnCdpOffBySiteSetting()
 
         // Registered always: it fires only while the CDP is on, and a later turn-on needs it.
         try {
@@ -468,17 +438,6 @@ internal object CompassTracker : CompassTracking {
         } catch (_: Exception) {
             null
         }
-
-    private fun warnCdpOffBySiteSetting() {
-        try {
-            Log.w(
-                "Compass",
-                "The CDP is off: the setting of the site turned it off, although enableCdp was true."
-            )
-        } catch (_: Throwable) {
-            // android.util.Log is a stub on the plain JVM; a warning must never break the start.
-        }
-    }
 
     /** Links the stored login to the CDP profile again; the CDP does it at most once per session. */
     private fun relinkSiteUserId() {
@@ -531,7 +490,7 @@ internal object CompassTracker : CompassTracking {
                     val features = client.fetch(accountId) ?: return@launch
                     store.save(accountId, features.hasCdp)
                     // An answer that turns the CDP off waits for the next app start.
-                    if (features.hasCdp) enableCdpNow()
+                    if (features.hasCdp) turnCdpOnNow()
                 } catch (_: Exception) {
                     // fail-open: the site settings must never break tracking
                 } finally {
@@ -547,7 +506,7 @@ internal object CompassTracker : CompassTracking {
     }
 
     /** Turns the CDP on in the running session and does what a start with the CDP on does. */
-    private fun enableCdpNow() {
+    private fun turnCdpOnNow() {
         if (sessionStorage.readCdpEnabled()) return
 
         sessionStorage.setCdpEnabled(true)
