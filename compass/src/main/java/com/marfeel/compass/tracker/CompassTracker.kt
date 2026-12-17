@@ -2,6 +2,7 @@ package com.marfeel.compass.tracker
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ScrollView
@@ -17,12 +18,14 @@ import com.marfeel.compass.core.model.compass.androidCorePageTypes
 import com.marfeel.compass.core.model.compass.androidPageType
 import com.marfeel.compass.core.ping.IngestPingEmitter
 import com.marfeel.compass.di.CompassComponent
+import com.marfeel.compass.features.isSdkFeaturesSiteId
 import com.marfeel.compass.storage.SessionStorage
 import com.marfeel.compass.storage.Storage
 import com.marfeel.compass.tracker.multimedia.MultimediaTracking
 import com.marfeel.compass.usecase.GetRFV
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -312,9 +315,10 @@ interface CompassTracking {
          * @param tech PageTechnology. Only values greater than 100 or 4 or 11, which represents android, are accepted.
          *
          * The CDP subsystem follows the setting of the site: the SDK reads it from the server, keeps it
-         * on the device and reads it again at most every 30 minutes. Until the first answer the
-         * subsystem is inert. When the answer turns it on, it starts in the running session; when
-         * the answer turns it off, that applies at the next app start.
+         * on the device and reads it again at most every 30 minutes. An answer kept from an earlier
+         * run applies from the start; with no answer yet the subsystem is inert. When an answer turns
+         * it on, it starts in the running session; when an answer turns it off, that applies at the
+         * next app start.
          */
         fun initialize(
             context: Context,
@@ -373,9 +377,10 @@ interface CompassTracking {
 
 internal object CompassTracker : CompassTracking {
 
-    private val pingEmitter: IngestPingEmitter by lazy { CompassComponent.ingestPingEmitter }
-    private val storage: Storage by lazy { CompassComponent.storage }
-    private val sessionStorage: SessionStorage by lazy { CompassComponent.sessionStorage }
+    // Read from the locator on each use: it keeps the one instance, and a test can swap it.
+    private val pingEmitter: IngestPingEmitter get() = CompassComponent.ingestPingEmitter
+    private val storage: Storage get() = CompassComponent.storage
+    private val sessionStorage: SessionStorage get() = CompassComponent.sessionStorage
     private val getRFV: GetRFV by lazy { CompassComponent.getRFV() }
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -422,6 +427,10 @@ internal object CompassTracker : CompassTracking {
     /** True while a read of the site settings is running, so two never run at once. */
     private val featuresRefreshRunning = AtomicBoolean(false)
 
+    /** The last read of the site settings that started. Tests wait for it. */
+    @Volatile
+    internal var featuresRefreshJob: Job? = null
+
     /**
      * [enableCdp] is only the starting value: the setting of the site, once the server
      * answered it for this account, decides.
@@ -430,8 +439,10 @@ internal object CompassTracker : CompassTracking {
         sessionStorage.updateAccountId(accountId)
         sessionStorage.setPageTechnology(tech)
 
-        val cdp = readStoredHasCdp(accountId) ?: enableCdp
+        val stored = readStoredHasCdp(accountId)
+        val cdp = stored ?: enableCdp
         sessionStorage.setCdpEnabled(cdp)
+        if (stored == false && enableCdp) warnCdpOffBySiteSetting()
 
         // Registered always: it fires only while the CDP is on, and a later turn-on needs it.
         try {
@@ -457,6 +468,17 @@ internal object CompassTracker : CompassTracking {
         } catch (_: Exception) {
             null
         }
+
+    private fun warnCdpOffBySiteSetting() {
+        try {
+            Log.w(
+                "Compass",
+                "The CDP is off: the setting of the site turned it off, although enableCdp was true."
+            )
+        } catch (_: Throwable) {
+            // android.util.Log is a stub on the plain JVM; a warning must never break the start.
+        }
+    }
 
     /** Links the stored login to the CDP profile again; the CDP does it at most once per session. */
     private fun relinkSiteUserId() {
@@ -489,10 +511,12 @@ internal object CompassTracker : CompassTracking {
     /**
      * Reads the settings of the site in the background when the last attempt is missing or
      * old. The attempt is recorded before the request, so a server that fails is not asked
-     * again on every start and resume. Any failure changes nothing.
+     * again on every start and resume. Any failure changes nothing. An account id that
+     * the server would refuse is not asked for, and no attempt is recorded.
      */
     private fun refreshSdkFeatures() {
         val accountId = sessionStorage.readAccountId() ?: return
+        if (!isSdkFeaturesSiteId(accountId)) return
         if (!featuresRefreshRunning.compareAndSet(false, true)) return
 
         var started = false
@@ -502,19 +526,21 @@ internal object CompassTracker : CompassTracking {
             store.markAttempt(accountId)
 
             val client = CompassComponent.sdkFeaturesApiClient
-            coroutineScope.launch {
+            featuresRefreshJob = coroutineScope.launch {
                 try {
                     val features = client.fetch(accountId) ?: return@launch
                     store.save(accountId, features.hasCdp)
                     // An answer that turns the CDP off waits for the next app start.
                     if (features.hasCdp) enableCdpNow()
                 } catch (_: Exception) {
+                    // fail-open: the site settings must never break tracking
                 } finally {
                     featuresRefreshRunning.set(false)
                 }
             }
             started = true
         } catch (_: Exception) {
+            // fail-open: the site settings must never break tracking
         } finally {
             if (!started) featuresRefreshRunning.set(false)
         }

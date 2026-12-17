@@ -112,6 +112,7 @@ fun MainScreen(
 				style = titleStyle,
 				modifier = Modifier.padding(bottom = 32.dp)
 			)
+			SdkFeaturesSection(accountId = DEMO_ACCOUNT_ID)
 			Box(
 				Modifier
 					.fillMaxWidth()
