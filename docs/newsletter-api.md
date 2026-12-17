@@ -47,7 +47,7 @@ This is the only module of the SDK that does not fail open: the app must tell a 
 ## Native deviations
 
 - **`master_id` gate.** The web sends the master id whenever compass has one. Here it is sent only when
-  `CdpManager.hasConsent()` is true (`enableCdp` and CMP consent that is not refused), the gate of the beacon.
+  `CdpManager.hasConsent()` is true (the CDP is on, which the setting of the site decides, and CMP consent is not refused), the gate of the beacon.
   It is never awaited. The id is stored across runs, so a returning reader has it at once; on a new install the field is left out until a resolve ends, and `getNewsletters()` gives no `state`.
 - **`url`.** The web sends `window.location.href`. Here it is `sessionStorage.readPage()?.url`: the URL of
   `trackNewPage`, or the synthetic URL that `trackScreen` makes. It is left out when no page is tracked.

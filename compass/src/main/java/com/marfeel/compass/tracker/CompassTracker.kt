@@ -17,16 +17,19 @@ import com.marfeel.compass.core.model.compass.androidCorePageTypes
 import com.marfeel.compass.core.model.compass.androidPageType
 import com.marfeel.compass.core.ping.IngestPingEmitter
 import com.marfeel.compass.di.CompassComponent
+import com.marfeel.compass.features.isSdkFeaturesSiteId
 import com.marfeel.compass.storage.SessionStorage
 import com.marfeel.compass.storage.Storage
 import com.marfeel.compass.tracker.multimedia.MultimediaTracking
 import com.marfeel.compass.usecase.GetRFV
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val compassNotInitializedErrorMessage =
     "Compass not initialized. Make sure CompassTracking::initialize has been called"
@@ -309,19 +312,23 @@ interface CompassTracking {
          * @param context The Android Context.
          * @param accountId Compass account id.
          * @param tech PageTechnology. Only values greater than 100 or 4 or 11, which represents android, are accepted.
-         * @param enableCdp opt-in to the CDP subsystem. When false (default) the whole subsystem is inert
+         *
+         * The CDP subsystem follows the setting of the site: the SDK reads it from the server, keeps it
+         * on the device and reads it again at most every 30 minutes. An answer kept from an earlier
+         * run applies from the start; with no answer yet the subsystem is inert. When an answer turns
+         * it on, it starts in the running session; when an answer turns it off, that applies at the
+         * next app start.
          */
         fun initialize(
             context: Context,
             accountId: String,
-            tech: Int = androidPageType,
-            enableCdp: Boolean = false
+            tech: Int = androidPageType
         ) {
             require(tech > 100 || androidCorePageTypes.contains(tech)) { bannedPageTechnologyValue }
 
             CompassComponent.context = context.applicationContext
             if (!CompassTracker.initialized) {
-                CompassTracker.initialize(accountId, tech, enableCdp)
+                CompassTracker.initialize(accountId, tech)
             }
         }
 
@@ -342,9 +349,10 @@ interface CompassTracking {
 
 internal object CompassTracker : CompassTracking {
 
-    private val pingEmitter: IngestPingEmitter by lazy { CompassComponent.ingestPingEmitter }
-    private val storage: Storage by lazy { CompassComponent.storage }
-    private val sessionStorage: SessionStorage by lazy { CompassComponent.sessionStorage }
+    // Read from the locator on each use: it keeps the one instance, and a test can swap it.
+    private val pingEmitter: IngestPingEmitter get() = CompassComponent.ingestPingEmitter
+    private val storage: Storage get() = CompassComponent.storage
+    private val sessionStorage: SessionStorage get() = CompassComponent.sessionStorage
     private val getRFV: GetRFV by lazy { CompassComponent.getRFV() }
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -388,25 +396,48 @@ internal object CompassTracker : CompassTracking {
     internal val initialized: Boolean
         get() = sessionStorage.readAccountId() != null
 
-    internal fun initialize(accountId: String, tech: Int, enableCdp: Boolean = false) {
+    /** True while a read of the site settings is running, so two never run at once. */
+    private val featuresRefreshRunning = AtomicBoolean(false)
+
+    /** The last read of the site settings that started. Tests wait for it. */
+    @Volatile
+    internal var featuresRefreshJob: Job? = null
+
+    /**
+     * The CDP starts with the stored setting of the site for this account, and off when
+     * nothing is stored yet.
+     */
+    internal fun initialize(accountId: String, tech: Int) {
         sessionStorage.updateAccountId(accountId)
         sessionStorage.setPageTechnology(tech)
-        sessionStorage.setCdpEnabled(enableCdp)
 
-        if (enableCdp) {
+        val cdp = readStoredHasCdp(accountId) ?: false
+        sessionStorage.setCdpEnabled(cdp)
+
+        // Registered always: it fires only while the CDP is on, and a later turn-on needs it.
+        try {
             CdpTracker.registerOnIdentityResolved(
                 userVars = { storage.readUserVars() },
                 timezone = TimeZone.getDefault().id,
                 legacySegments = { storage.readUserSegments() },
                 writeLegacySegments = { storage.setUserSegment(it) }
             )
+        } catch (_: Exception) {
+            // fail-open: the CDP wiring must never break tracking
         }
 
         configureSession()
         pingEmitter.onResumeCallback = ::configureSession
 
-        if (enableCdp) relinkSiteUserId()
+        if (cdp) relinkSiteUserId()
     }
+
+    private fun readStoredHasCdp(accountId: String): Boolean? =
+        try {
+            CompassComponent.sdkFeaturesStore.read(accountId)
+        } catch (_: Exception) {
+            null
+        }
 
     /** Links the stored login to the CDP profile again; the CDP does it at most once per session. */
     private fun relinkSiteUserId() {
@@ -432,6 +463,55 @@ internal object CompassTracker : CompassTracking {
             CdpTracker.onSessionStart()
             relinkSiteUserId()
         }
+
+        refreshSdkFeatures()
+    }
+
+    /**
+     * Reads the settings of the site in the background when the last attempt is missing or
+     * old. The attempt is recorded before the request, so a server that fails is not asked
+     * again on every start and resume. Any failure changes nothing. An account id that
+     * the server would refuse is not asked for, and no attempt is recorded.
+     */
+    private fun refreshSdkFeatures() {
+        val accountId = sessionStorage.readAccountId() ?: return
+        if (!isSdkFeaturesSiteId(accountId)) return
+        if (!featuresRefreshRunning.compareAndSet(false, true)) return
+
+        var started = false
+        try {
+            val store = CompassComponent.sdkFeaturesStore
+            if (store.isFresh(accountId)) return
+            store.markAttempt(accountId)
+
+            val client = CompassComponent.sdkFeaturesApiClient
+            featuresRefreshJob = coroutineScope.launch {
+                try {
+                    val features = client.fetch(accountId) ?: return@launch
+                    store.save(accountId, features.hasCdp)
+                    // An answer that turns the CDP off waits for the next app start.
+                    if (features.hasCdp) turnCdpOnNow()
+                } catch (_: Exception) {
+                    // fail-open: the site settings must never break tracking
+                } finally {
+                    featuresRefreshRunning.set(false)
+                }
+            }
+            started = true
+        } catch (_: Exception) {
+            // fail-open: the site settings must never break tracking
+        } finally {
+            if (!started) featuresRefreshRunning.set(false)
+        }
+    }
+
+    /** Turns the CDP on in the running session and does what a start with the CDP on does. */
+    private fun turnCdpOnNow() {
+        if (sessionStorage.readCdpEnabled()) return
+
+        sessionStorage.setCdpEnabled(true)
+        CdpTracker.onSessionStart()
+        relinkSiteUserId()
     }
 
     @Deprecated("Use trackNewPage(url) method", replaceWith = ReplaceWith("trackNewPage(url)"))

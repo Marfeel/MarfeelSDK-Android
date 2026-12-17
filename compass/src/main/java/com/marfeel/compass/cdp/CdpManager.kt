@@ -47,11 +47,11 @@ import java.util.concurrent.atomic.AtomicReference
  * memory for anonymous consent decisions.
  *
  * Two unrelated "consents" live here — do not conflate them:
- *  - [hasConsent] is the **CMP** gate (`enableCdp` flag + personalization consent).
+ *  - [hasConsent] is the **CMP** gate (CDP-enabled flag + personalization consent).
  *    It gates identity resolve, links, segment writes and profile updates.
  *  - [trackCdpConsent] / [getCdpConsent] / [hasCdpConsent] are **publisher** consents
  *    (a privacy policy, a newsletter opt-in) recorded in the CDP. They are gated only
- *    on the `enableCdp` flag, never on CMP consent.
+ *    on the CDP-enabled flag, never on CMP consent.
  */
 internal class CdpManager(
 	private val isEnabled: () -> Boolean,
@@ -124,7 +124,7 @@ internal class CdpManager(
 	/** Fired by [clearIdentity] with the bucket being wiped, so owners of other mid-scoped stores (meters) can follow. */
 	var onIdentityCleared: ((account: String?, previousMid: String) -> Unit)? = null
 
-	/** The CMP gate: `enableCdp` flag **and** personalization consent (unknown allows). */
+	/** The CMP gate: CDP-enabled flag **and** personalization consent (unknown allows). */
 	fun hasConsent(): Boolean = isEnabled() && getConsent() != false
 
 	fun isEnabled(): Boolean = isEnabled.invoke()

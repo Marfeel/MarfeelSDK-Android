@@ -7,13 +7,15 @@ import androidx.compose.material.MaterialTheme
 import androidx.fragment.app.FragmentActivity
 import com.marfeel.compass.tracker.CompassTracking
 
+const val DEMO_ACCOUNT_ID = "1659"
+
 class MainActivity : FragmentActivity() {
 
 	private val tracker: CompassTracking = CompassTracking.getInstance()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		CompassTracking.initialize(this, "1659", 11, enableCdp = true)
+		CompassTracking.initialize(this, DEMO_ACCOUNT_ID, 11)
 		CompassTracking.getInstance().setLandingPage("landing Page")
 
 		setContent {

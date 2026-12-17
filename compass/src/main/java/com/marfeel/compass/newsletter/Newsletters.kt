@@ -26,8 +26,8 @@ interface Newsletters {
 	/**
 	 * The newsletters that the site lists on its subscription page.
 	 *
-	 * Each one has a `state` only when the SDK already has the master id of the reader: it was initialized
-	 * with `enableCdp = true`, the reader did not refuse consent, and a resolve ended (in this run or an
+	 * Each one has a `state` only when the SDK already has the master id of the reader: the CDP is on
+	 * (the setting of the site decides), the reader did not refuse consent, and a resolve ended (in this run or an
 	 * earlier one). The call does not wait for the master id.
 	 */
 	suspend fun getNewsletters(): List<Newsletter>
@@ -102,7 +102,7 @@ internal object NewslettersTracker : Newsletters {
 
 	/**
 	 * The master id that the SDK has now, never awaited. It is sent only behind the gate of the beacon
-	 * (`enableCdp` and consent that is not refused), so an id stored by an earlier run does not leave
+	 * (the CDP is on and consent is not refused), so an id stored by an earlier run does not leave
 	 * the device when the CDP is off.
 	 */
 	private fun masterId(): String? =
